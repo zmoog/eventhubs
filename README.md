@@ -71,7 +71,13 @@ For sending the lines in a text files as event, run:
 
 For sending the lines from `stdin` as event, run:
 
-    cat multiline.txt | eh eventdata send-batch  
+    cat multiline.txt | eh eventdata send-batch
+
+`--batch-size` sets the maximum number of events per batch. If adding an event
+would exceed the Event Hubs byte limit, `send-batch` sends the current batch and
+retries that event in a fresh batch. If the event is too large for an empty
+batch, the command exits with an error. Event Hubs may already have accepted
+earlier batches.
 
 ### Configuration
 

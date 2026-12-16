@@ -5,7 +5,7 @@ from typing import List, Optional, TextIO, Union
 
 import click
 
-from azure.eventhub import EventData
+from azure.eventhub import EventData, EventDataBatch
 from azure.eventhub.exceptions import EventHubError
 
 from eventhubs.auth import make_consumer, make_producer
@@ -308,7 +308,8 @@ def send(ctx: click.Context, text: Union[str, TextIO], partition_key: Optional[s
     type=click.Path(file_okay=True, dir_okay=False, allow_dash=True),
     default="-",
 )
-@click.option("--batch-size", default=10)
+@click.option("--batch-size", type=click.IntRange(min=1), default=10, show_default=True,
+              help="Maximum number of events per batch.")
 @click.pass_context
 def send_batch(ctx: click.Context, text: List[str], lines_from_text_file: Union[str, TextIO], batch_size: int):
     """Send a batch of event data to Azure Event Hubs."""
@@ -329,26 +330,45 @@ def send_batch(ctx: click.Context, text: List[str], lines_from_text_file: Union[
 
         events = content.splitlines()
 
+    verbose = ctx.obj["verbose"]
+
+    def send_current_batch(batch: EventDataBatch) -> None:
+        if verbose:
+            print(f"sending batch of {len(batch)} events")
+        producer.send_batch(batch)
+        if verbose:
+            print("batch sent successfully")
+
     with producer:
-        if ctx.obj["verbose"]:
+        if verbose:
             print(f"Sending {len(events)} events to {settings['name']}")
 
-        for i in range(0, len(events), batch_size):
-            batch = producer.create_batch()
-            for event in events[i : i + batch_size]:
+        batch = None
+        for index, event in enumerate(events, start=1):
+            if batch is None:
+                batch = producer.create_batch()
+
+            event_data = EventData(event)
+            while True:
                 try:
-                    batch.add(EventData(event))
-                except ValueError:
-                    if ctx.obj["verbose"]:
-                        print("Event data batch is full ({} events).".format(len(batch)))
+                    batch.add(event_data)
+                except ValueError as exc:
+                    if len(batch) == 0:
+                        raise click.ClickException(
+                            f"event {index} exceeds the Event Hubs batch size limit "
+                            f"({batch.max_size_in_bytes} bytes)"
+                        ) from exc
+                    send_current_batch(batch)
+                    batch = producer.create_batch()
+                else:
+                    break
 
-            if ctx.obj["verbose"]:
-                print(f"sending batch of {len(batch)} events")
+            if len(batch) == batch_size:
+                send_current_batch(batch)
+                batch = None
 
-            producer.send_batch(batch)
-
-            if ctx.obj["verbose"]:
-                print("batch sent successfully")
+        if batch is not None:
+            send_current_batch(batch)
 
 
 # ---------------------------------------------------------------------------

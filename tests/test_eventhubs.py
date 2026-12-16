@@ -2,6 +2,7 @@ import signal
 from unittest.mock import MagicMock
 
 import pytest
+from azure.eventhub import EventDataBatch
 from click.testing import CliRunner
 from eventhubs.cli import cli
 
@@ -52,3 +53,60 @@ def test_receive_closes_client_on_interrupt(receive_client, signal_number):
     assert result.exit_code == 0, result.output
     receive_client.__exit__.assert_called_once()
     assert signal.getsignal(signal.SIGTERM) == sigterm_handler
+
+
+class RecordingBatch(EventDataBatch):
+    def __init__(self):
+        super().__init__(max_size_in_bytes=512)
+        self.bodies = []
+
+    def add(self, event):
+        super().add(event)
+        self.bodies.append(event.body_as_str())
+
+
+@pytest.fixture
+def sent_batches(monkeypatch, tmp_path):
+    monkeypatch.setenv("EVENTHUB_CONFIG", str(tmp_path / "config.yaml"))
+    producer = MagicMock()
+    producer.__enter__.return_value = producer
+    producer.create_batch.side_effect = RecordingBatch
+    sent = []
+    producer.send_batch.side_effect = lambda batch: sent.append(batch.bodies.copy())
+    monkeypatch.setattr("eventhubs.cli.make_producer", lambda _: producer)
+    return sent
+
+
+def run_send_batch(*args, input=None):
+    return CliRunner().invoke(cli, [
+        "--connection-string", "test",
+        "--name", "hub",
+        "events", "send-batch", *args,
+    ], input=input)
+
+
+def test_send_batch_retries_overflow_and_respects_count_limit(sent_batches):
+    first, second = "a" * 300, "b" * 300
+    result = run_send_batch("--batch-size", "2", input="\n".join([first, second, "c", "d", "e", "f"]))
+
+    assert result.exit_code == 0, result.output
+    assert sent_batches == [[first], [second, "c"], ["d", "e"], ["f"]]
+
+
+@pytest.mark.parametrize("prefix", [[], ["already sent"]])
+def test_send_batch_reports_event_too_large_for_empty_batch(sent_batches, prefix):
+    args = [arg for body in [*prefix, "x" * 600, "after"] for arg in ("--text", body)]
+    result = run_send_batch(*args)
+
+    assert result.exit_code == 1, result.output
+    assert f"event {len(prefix) + 1} exceeds the Event Hubs batch size limit (512 bytes)" in result.stderr
+    assert sent_batches == ([prefix] if prefix else [])
+
+
+@pytest.mark.parametrize("batch_size", ["0", "-1"])
+def test_send_batch_rejects_nonpositive_count_limit(sent_batches, batch_size):
+    result = run_send_batch("--batch-size", batch_size, "--text", "a")
+
+    assert result.exit_code == 2, result.output
+    assert "Invalid value for '--batch-size'" in result.stderr
+    assert sent_batches == []
