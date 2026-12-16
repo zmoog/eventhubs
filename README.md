@@ -21,6 +21,40 @@ For receiving data to an event hub, run:
 
     eh eventdata receive
 
+### Export an enqueue-time window
+
+Use the `events export` command with a dedicated Event Hubs consumer group and
+your usual connection settings. You can use a named context, Azure Identity, or
+a connection string through `EVENTHUB_CONNECTION_STRING` or `--connection-string`.
+
+```sh
+eh --name example-hub --consumer-group replay-export events export \
+  --enqueued-from 2025-01-15T09:00:00Z \
+  --enqueued-before 2025-01-15T09:30:00Z > eventhub-export.ndjson
+```
+
+The export includes the lower bound and excludes the upper bound. These
+timestamps describe when Event Hubs accepted each message. If your time window is based
+on when events occurred, allow for delivery delays and check the timestamps
+inside the exported payloads.
+
+By default, the exporter seeks to `--enqueued-from` or to the earliest retained
+message if you omit that filter. Use `--starting-position` to choose an explicit
+cursor without changing the export filters. For an offset, use
+`--partition-id` to select the partition that supplied it. The exporter
+captures a tail sequence number for each partition at startup and stops at
+that sequence or the upper time bound, whichever it encounters first.
+`--starting-position latest` yields an empty snapshot.
+
+Each NDJSON line contains the original UTF-8 message body as a string, plus
+its Event Hubs namespace, hub, partition ID, sequence number, offset, and
+enqueue time. The export keeps batches intact. To extract the original bodies
+for republishing, read the `body` string from each NDJSON line.
+
+Check the command's exit status before using the file. If a read fails or a
+partition stops making progress before reaching its bound, the command exits
+with an error and stdout can contain a partial export.
+
 ### Sending
 
 For sending a single event to an event hub, run:

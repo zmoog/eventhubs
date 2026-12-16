@@ -1,10 +1,12 @@
 import signal
 import sys
+from datetime import datetime
 from typing import List, Optional, TextIO, Union
 
 import click
 
 from azure.eventhub import EventData
+from azure.eventhub.exceptions import EventHubError
 
 from eventhubs.auth import make_consumer, make_producer
 from eventhubs.config import (
@@ -15,6 +17,7 @@ from eventhubs.config import (
     get_context,
 )
 from eventhubs import config as config_module
+from eventhubs.export import ExportError, export_events, parse_starting_position, parse_timestamp
 
 
 def _resolve_settings(ctx: click.Context) -> dict:
@@ -182,13 +185,31 @@ def events():
     """Send and receive events."""
 
 
+def _parse_position(ctx, param, value):
+    if value is not None:
+        try:
+            return parse_starting_position(value)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+
+
+def _parse_time(ctx, param, value):
+    if value is not None:
+        try:
+            return parse_timestamp(value)
+        except ValueError as exc:
+            raise click.BadParameter(str(exc), ctx=ctx, param=param) from exc
+
+
 @events.command(name="receive")
 @click.option(
     "--starting-position",
     default="-1",
+    callback=_parse_position,
+    help="Earliest, latest, an offset, or an RFC 3339 enqueue timestamp.",
 )
 @click.pass_context
-def receive(ctx: click.Context, starting_position: str):
+def receive(ctx: click.Context, starting_position: Union[str, datetime]):
     """Receive event data from Azure Event Hubs."""
     settings = _event_settings(ctx)
     consumer = make_consumer(settings)
@@ -218,12 +239,38 @@ def receive(ctx: click.Context, starting_position: str):
                 on_event=on_event,
                 on_error=on_error,
                 starting_position=starting_position,
+                starting_position_inclusive=isinstance(starting_position, datetime),
                 max_wait_time=5,
             )
     except KeyboardInterrupt:
         return
     finally:
         signal.signal(signal.SIGTERM, previous_sigterm)
+
+
+@events.command(name="export")
+@click.option(
+    "--starting-position",
+    callback=_parse_position,
+    help="Read cursor: earliest, latest, an offset, or an RFC 3339 enqueue timestamp.",
+)
+@click.option("--enqueued-from", callback=_parse_time, help="Include messages enqueued at or after this timestamp.")
+@click.option("--enqueued-before", callback=_parse_time, help="Exclude messages enqueued at or after this timestamp.")
+@click.option("--partition-id", help="Export one partition. By default, export all partitions.")
+@click.option("--idle-timeout", type=click.IntRange(min=1), default=30, show_default=True,
+              help="Fail after this many seconds without progress in a partition that has not finished.")
+@click.pass_context
+def export(ctx, starting_position, enqueued_from, enqueued_before, partition_id, idle_timeout):
+    """Export a finite snapshot of Event Hubs messages to stdout as NDJSON."""
+    if enqueued_from is not None and enqueued_before is not None and enqueued_from >= enqueued_before:
+        raise click.BadParameter("must be later than --enqueued-from", param_hint="--enqueued-before")
+    start = starting_position if starting_position is not None else (enqueued_from or "-1")
+    settings = _event_settings(ctx)
+    try:
+        with make_consumer(settings) as consumer:
+            export_events(consumer, sys.stdout, start, enqueued_from, enqueued_before, idle_timeout, partition_id)
+    except (EventHubError, ExportError) as exc:
+        raise click.ClickException(str(exc)) from exc
 
 
 @events.command(name="send")
