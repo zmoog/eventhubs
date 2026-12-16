@@ -29,7 +29,8 @@ class TestConfigSetContext:
             "--credential", "default",
         ])
         assert result.exit_code == 0
-        assert "Context 'dev' updated." in result.output
+        assert result.stdout == ""
+        assert "Context 'dev' updated." in result.stderr
 
         cfg = load_config()
         ctx = cfg["contexts"]["dev"]
@@ -101,7 +102,8 @@ class TestConfigGetContexts:
     def test_empty(self, runner):
         result = runner.invoke(cli, ["config", "get-contexts"])
         assert result.exit_code == 0
-        assert "No contexts configured." in result.output
+        assert result.stdout == ""
+        assert "No contexts configured." in result.stderr
 
     def test_lists_contexts(self, runner):
         runner.invoke(cli, [
@@ -118,10 +120,11 @@ class TestConfigGetContexts:
 
         result = runner.invoke(cli, ["config", "get-contexts"])
         assert result.exit_code == 0
-        assert "a" in result.output
-        assert "b" in result.output
-        assert "azurecli@a.servicebus.windows.net" in result.output
-        assert "connection-string" in result.output
+        assert "hub-a" in result.stdout
+        assert "hub-b" in result.stdout
+        assert "azurecli@a.servicebus.windows.net" in result.stdout
+        assert "connection-string" in result.stdout
+        assert result.stderr == ""
 
 
 class TestConfigUseContext:
@@ -135,11 +138,13 @@ class TestConfigUseContext:
 
         result = runner.invoke(cli, ["config", "use-context", "dev"])
         assert result.exit_code == 0
-        assert "Switched to context 'dev'" in result.output
+        assert result.stdout == ""
+        assert "Switched to context 'dev'" in result.stderr
 
         result = runner.invoke(cli, ["config", "current-context"])
         assert result.exit_code == 0
-        assert result.output.strip() == "dev"
+        assert result.stdout == "dev\n"
+        assert result.stderr == ""
 
     def test_use_nonexistent_context_fails(self, runner):
         result = runner.invoke(cli, ["config", "use-context", "nope"])
@@ -156,7 +161,8 @@ class TestConfigDeleteContext:
         ])
         result = runner.invoke(cli, ["config", "delete-context", "temp"])
         assert result.exit_code == 0
-        assert "deleted" in result.output
+        assert result.stdout == ""
+        assert "deleted" in result.stderr
 
         cfg = load_config()
         assert "temp" not in cfg["contexts"]
@@ -183,7 +189,8 @@ class TestConfigCurrentContext:
     def test_no_current(self, runner):
         result = runner.invoke(cli, ["config", "current-context"])
         assert result.exit_code == 0
-        assert "No current context is set." in result.output
+        assert result.stdout == ""
+        assert "No current context is set." in result.stderr
 
 
 class TestSettingsResolution:
@@ -195,9 +202,11 @@ class TestSettingsResolution:
         result = runner.invoke(cli, [
             "--connection-string", connection_string,
             "--name", "hub",
-            "events", "send", "--text", "payload",
+            "--verbose", "events", "send", "--text", "payload",
         ])
         assert result.exit_code == 0, result.output
+        assert result.stdout == ""
+        assert result.stderr.splitlines() == ["Sending one event to hub", "event sent successfully"]
         settings = factory.call_args.args[0]
         assert settings["connection_string"] == connection_string
         assert settings["name"] == "hub"
