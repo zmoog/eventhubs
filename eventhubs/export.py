@@ -3,7 +3,7 @@
 import json
 import re
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 class ExportError(Exception):
@@ -105,14 +105,18 @@ def export_events(consumer, output, start, enqueued_from, enqueued_before, idle_
             if not pending:
                 consumer.close()
 
-    # The SDK floors timestamp selectors to milliseconds. The callback also
-    # checks the exact lower bound, including any fractional millisecond.
+    # Event Hubs can skip messages exactly at an inclusive time seek. Seek one
+    # millisecond earlier and enforce the original lower bound in the callback.
+    seek = start
+    if isinstance(start, datetime):
+        earliest = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        seek = start - timedelta(milliseconds=1) if start >= earliest + timedelta(milliseconds=1) else "-1"
     consumer.receive(
         on_event=on_event,
         on_error=on_error,
         partition_id=partition_id,
-        starting_position=start,
-        starting_position_inclusive=isinstance(start, datetime),
+        starting_position=seek,
+        starting_position_inclusive=isinstance(seek, datetime),
         max_wait_time=min(5, idle_timeout),
     )
     if failure is not None:

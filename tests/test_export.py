@@ -21,10 +21,11 @@ def event(sequence, minute, body="{}", hour=19):
 
 
 class Consumer:
-    def __init__(self, partitions, deliveries, error=None):
+    def __init__(self, partitions, deliveries, error=None, exclusive_time_seek=False):
         self.partitions = partitions
         self.deliveries = deliveries
         self.error = error
+        self.exclusive_time_seek = exclusive_time_seek
         self.closed = False
         self.options = None
 
@@ -53,6 +54,9 @@ class Consumer:
         for partition, message in self.deliveries:
             if self.closed:
                 break
+            start = options["starting_position"]
+            if self.exclusive_time_seek and message is not None and message.enqueued_time <= start:
+                continue
             context = SimpleNamespace(
                 partition_id=partition,
                 fully_qualified_namespace="source.servicebus.windows.net",
@@ -85,19 +89,20 @@ def test_export_preserves_original_batch_and_finishes_each_partition(monkeypatch
     consumer = Consumer(
         {"0": event(12, 31), "1": quiet_tail, "2": None, "3": event(6, 59, hour=18)},
         [("0", message), ("0", at_cutoff), ("1", quiet_tail)],
+        exclusive_time_seek=True,
     )
     result = run_export(monkeypatch, consumer, "--enqueued-from", START, "--enqueued-before", END)
     assert result.exit_code == 0, result.output
     assert consumer.closed
-    assert consumer.options["starting_position"] == message.enqueued_time
     assert consumer.options["starting_position_inclusive"] is True
     rows = [json.loads(line) for line in result.output.splitlines()]
+    assert sorted(row["sequence_number"] for row in rows) == [10, 21]
     assert rows[0] == {
         "namespace": "source.servicebus.windows.net", "eventhub": "logs", "partition_id": "0",
         "sequence_number": 10, "offset": "1000", "enqueued_time": "2026-12-13T19:00:00+00:00",
         "body": body,
     }
-    assert [row["sequence_number"] for row in rows] == [10, 21]
+    assert consumer.options["starting_position"] < message.enqueued_time
 
 
 def test_explicit_offset_sets_cursor_without_overriding_export_filters(monkeypatch):
@@ -146,7 +151,7 @@ def test_export_uses_exact_timestamp_after_sdk_rounding(monkeypatch):
     consumer = Consumer({"0": tail}, [("0", before), ("0", tail)])
     result = run_export(monkeypatch, consumer, "--starting-position", "2026-12-13T20:00:00.000500+01:00")
     assert result.exit_code == 0, result.output
-    assert consumer.options["starting_position"].isoformat() == "2026-12-13T19:00:00.000500+00:00"
+    assert consumer.options["starting_position"].isoformat() == "2026-12-13T18:59:59.999500+00:00"
     assert json.loads(result.output)["sequence_number"] == 11
 
 
