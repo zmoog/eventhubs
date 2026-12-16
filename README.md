@@ -15,6 +15,10 @@ Install this tool using `pip`:
 
 ## Usage
 
+Event bodies from `events receive`, NDJSON from `events export`, and configuration
+query results go to stdout. Progress, confirmations, warnings, and errors go to
+stderr. Enabling `--verbose` keeps piped event data intact.
+
 ### Receiving
 
 For receiving data to an event hub, run:

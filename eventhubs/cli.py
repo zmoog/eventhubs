@@ -218,23 +218,21 @@ def receive(ctx: click.Context, starting_position: Union[str, datetime]):
         if event is None:
             return
         if ctx.obj["verbose"]:
-            sys.stdout.write(f"Received event from partition {partition_context.partition_id}: {event.body_as_str()}\n")
-        else:
-            sys.stdout.write(event.body_as_str() + "\n")
+            click.echo(f"Received event from partition {partition_context.partition_id}", err=True)
+        sys.stdout.write(event.body_as_str() + "\n")
         sys.stdout.flush()
         partition_context.update_checkpoint(event)
 
     def on_error(partition_context, error: Exception):
         where = f" on partition {partition_context.partition_id}" if partition_context is not None else ""
-        sys.stderr.write(f"Receive error{where}: {error}\n")
-        sys.stderr.flush()
+        click.echo(f"Receive error{where}: {error}", err=True)
 
     # Receive blocks until interrupted. Give SIGTERM the same cleanup path as Ctrl-C.
     previous_sigterm = signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
         with consumer:
             if ctx.obj["verbose"]:
-                print(f"Receiving events from {settings['name']}")
+                click.echo(f"Receiving events from {settings['name']}", err=True)
             consumer.receive(
                 on_event=on_event,
                 on_error=on_error,
@@ -292,12 +290,12 @@ def send(ctx: click.Context, text: Union[str, TextIO], partition_key: Optional[s
 
     with producer:
         if ctx.obj["verbose"]:
-            print(f"Sending one event to {settings['name']}")
+            click.echo(f"Sending one event to {settings['name']}", err=True)
 
         producer.send_event(EventData(event), partition_key=partition_key)
 
         if ctx.obj["verbose"]:
-            print("event sent successfully")
+            click.echo("event sent successfully", err=True)
 
 
 @events.command(name="send-batch")
@@ -388,7 +386,7 @@ def config_get_contexts():
     current = cfg.get("current-context", "")
 
     if not contexts:
-        click.echo("No contexts configured.")
+        click.echo("No contexts configured.", err=True)
         return
 
     for name, values in contexts.items():
@@ -408,7 +406,7 @@ def config_current_context():
     cfg = load_config()
     current = cfg.get("current-context", "")
     if not current:
-        click.echo("No current context is set.")
+        click.echo("No current context is set.", err=True)
     else:
         click.echo(current)
 
@@ -423,7 +421,7 @@ def config_use_context(name: str):
     except ValueError as e:
         raise click.ClickException(str(e))
     save_config(cfg)
-    click.echo(f"Switched to context '{name}'.")
+    click.echo(f"Switched to context '{name}'.", err=True)
 
 
 @config_group.command(name="set-context")
@@ -459,7 +457,7 @@ def config_set_context(
     except ValueError as exc:
         raise click.ClickException(str(exc)) from exc
     save_config(cfg)
-    click.echo(f"Context '{name}' updated.")
+    click.echo(f"Context '{name}' updated.", err=True)
 
 
 @config_group.command(name="delete-context")
@@ -472,4 +470,4 @@ def config_delete_context(name: str):
     except ValueError as e:
         raise click.ClickException(str(e))
     save_config(cfg)
-    click.echo(f"Context '{name}' deleted.")
+    click.echo(f"Context '{name}' deleted.", err=True)

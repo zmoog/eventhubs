@@ -2,7 +2,7 @@ import signal
 from unittest.mock import MagicMock
 
 import pytest
-from azure.eventhub import EventDataBatch
+from azure.eventhub import EventData, EventDataBatch
 from click.testing import CliRunner
 from eventhubs.cli import cli
 
@@ -24,11 +24,11 @@ def receive_client(monkeypatch, tmp_path):
     return consumer
 
 
-def run_receive():
+def run_receive(*options):
     return CliRunner().invoke(cli, [
         "--connection-string", "test",
         "--name", "hub",
-        "events", "receive",
+        *options, "events", "receive",
     ])
 
 
@@ -39,7 +39,27 @@ def test_receive_reports_errors_without_a_partition(receive_client):
     receive_client.receive.side_effect = receive
     result = run_receive()
     assert result.exit_code == 0, result.output
-    assert "Receive error: load-balancing failed" in result.output
+    assert result.stdout == ""
+    assert "Receive error: load-balancing failed" in result.stderr
+
+
+def test_verbose_receive_keeps_event_bodies_on_stdout(receive_client):
+    partition = MagicMock(partition_id="3")
+    body = '{"message":"test"}'
+    event = EventData(body)
+
+    def receive(on_event, **kwargs):
+        on_event(partition, event)
+
+    receive_client.receive.side_effect = receive
+    result = run_receive("--verbose")
+    assert result.exit_code == 0, result.output
+    assert result.stdout == body + "\n"
+    assert result.stderr.splitlines() == [
+        "Receiving events from hub",
+        "Received event from partition 3",
+    ]
+    partition.update_checkpoint.assert_called_once_with(event)
 
 
 @pytest.mark.parametrize("signal_number", [signal.SIGINT, signal.SIGTERM])
