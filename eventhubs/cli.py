@@ -334,14 +334,14 @@ def send_batch(ctx: click.Context, text: List[str], lines_from_text_file: Union[
 
     def send_current_batch(batch: EventDataBatch) -> None:
         if verbose:
-            print(f"sending batch of {len(batch)} events")
+            click.echo(f"sending batch of {len(batch)} events", err=True)
         producer.send_batch(batch)
         if verbose:
-            print("batch sent successfully")
+            click.echo("batch sent successfully", err=True)
 
     with producer:
         if verbose:
-            print(f"Sending {len(events)} events to {settings['name']}")
+            click.echo(f"Sending {len(events)} events to {settings['name']}", err=True)
 
         batch = None
         for index, event in enumerate(events, start=1):

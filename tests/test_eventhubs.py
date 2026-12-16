@@ -77,11 +77,12 @@ def sent_batches(monkeypatch, tmp_path):
     return sent
 
 
-def run_send_batch(*args, input=None):
+def run_send_batch(*args, input=None, verbose=False):
+    options = ["--verbose"] if verbose else []
     return CliRunner().invoke(cli, [
         "--connection-string", "test",
         "--name", "hub",
-        "events", "send-batch", *args,
+        *options, "events", "send-batch", *args,
     ], input=input)
 
 
@@ -110,3 +111,16 @@ def test_send_batch_rejects_nonpositive_count_limit(sent_batches, batch_size):
     assert result.exit_code == 2, result.output
     assert "Invalid value for '--batch-size'" in result.stderr
     assert sent_batches == []
+
+
+def test_send_batch_reports_progress_on_stderr(sent_batches):
+    result = run_send_batch("--text", "a", "--text", "b", verbose=True)
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == ""
+    assert result.stderr.splitlines() == [
+        "Sending 2 events to hub",
+        "sending batch of 2 events",
+        "batch sent successfully",
+    ]
+    assert sent_batches == [["a", "b"]]
