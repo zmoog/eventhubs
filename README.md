@@ -28,14 +28,14 @@ your usual connection settings. You can use a named context, Azure Identity, or
 a connection string through `EVENTHUB_CONNECTION_STRING` or `--connection-string`.
 
 ```sh
-eh --name LOG_HUB --consumer-group elastic-backfill events export \
-  --enqueued-from 2026-12-13T18:50:00Z \
-  --enqueued-before 2026-12-13T19:40:00Z > eventhub-backfill.ndjson
+eh --name example-hub --consumer-group replay-export events export \
+  --enqueued-from 2025-01-15T09:00:00Z \
+  --enqueued-before 2025-01-15T09:30:00Z > eventhub-export.ndjson
 ```
 
 The export includes the lower bound and excludes the upper bound. These
-timestamps describe when Event Hubs accepted each message. To select a gap
-defined by log event time, allow for delivery delays and check the timestamps
+timestamps describe when Event Hubs accepted each message. If your time window is based
+on when events occurred, allow for delivery delays and check the timestamps
 inside the exported payloads.
 
 By default, the exporter seeks to `--enqueued-from` or to the earliest retained

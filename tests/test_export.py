@@ -7,15 +7,15 @@ from click.testing import CliRunner
 from eventhubs.cli import cli
 
 
-START = "2026-12-13T19:00:00Z"
-END = "2026-12-13T19:30:00Z"
+START = "2025-01-15T09:00:00Z"
+END = "2025-01-15T09:30:00Z"
 
 
-def event(sequence, minute, body="{}", hour=19):
+def event(sequence, minute, body="{}", hour=9):
     return SimpleNamespace(
         sequence_number=sequence,
         offset=str(sequence * 100),
-        enqueued_time=datetime(2026, 12, 13, hour, minute, tzinfo=timezone.utc),
+        enqueued_time=datetime(2025, 1, 15, hour, minute, tzinfo=timezone.utc),
         body_as_str=lambda: body,
     )
 
@@ -76,7 +76,7 @@ def run_export(monkeypatch, consumer, *args):
     return CliRunner().invoke(cli, [
         "--connection-string", "test",
         "--name", "logs",
-        "--consumer-group", "backfill",
+        "--consumer-group", "replay-export",
         "events", "export", *args,
     ])
 
@@ -87,7 +87,7 @@ def test_export_preserves_original_batch_and_finishes_each_partition(monkeypatch
     at_cutoff = event(11, 30)
     quiet_tail = event(21, 21)
     consumer = Consumer(
-        {"0": event(12, 31), "1": quiet_tail, "2": None, "3": event(6, 59, hour=18)},
+        {"0": event(12, 31), "1": quiet_tail, "2": None, "3": event(6, 59, hour=8)},
         [("0", message), ("0", at_cutoff), ("1", quiet_tail)],
         exclusive_time_seek=True,
     )
@@ -99,14 +99,14 @@ def test_export_preserves_original_batch_and_finishes_each_partition(monkeypatch
     assert sorted(row["sequence_number"] for row in rows) == [10, 21]
     assert rows[0] == {
         "namespace": "source.servicebus.windows.net", "eventhub": "logs", "partition_id": "0",
-        "sequence_number": 10, "offset": "1000", "enqueued_time": "2026-12-13T19:00:00+00:00",
+        "sequence_number": 10, "offset": "1000", "enqueued_time": "2025-01-15T09:00:00+00:00",
         "body": body,
     }
     assert consumer.options["starting_position"] < message.enqueued_time
 
 
 def test_explicit_offset_sets_cursor_without_overriding_export_filters(monkeypatch):
-    before = event(10, 59, hour=18)
+    before = event(10, 59, hour=8)
     tail = event(11, 1)
     consumer = Consumer({"0": tail}, [("0", before), ("0", tail)])
     result = run_export(monkeypatch, consumer, "--starting-position", "900", "--partition-id", "0",
@@ -123,7 +123,7 @@ def test_export_accepts_named_context_with_token_auth(monkeypatch):
         "fully-qualified-namespace": "source.servicebus.windows.net",
         "credential": "azurecli",
         "eventhub-name": "logs",
-        "consumer-group": "backfill",
+        "consumer-group": "replay-export",
     }
     monkeypatch.setattr("eventhubs.cli.load_config", lambda: {"contexts": {"replay": context}})
     consumer = Consumer({"0": None}, [])
@@ -141,7 +141,7 @@ def test_export_accepts_named_context_with_token_auth(monkeypatch):
         "fully_qualified_namespace": "source.servicebus.windows.net",
         "credential": "azurecli",
         "name": "logs",
-        "consumer_group": "backfill",
+        "consumer_group": "replay-export",
     }]
 
 
@@ -149,9 +149,9 @@ def test_export_uses_exact_timestamp_after_sdk_rounding(monkeypatch):
     before = event(10, 0)
     tail = event(11, 1)
     consumer = Consumer({"0": tail}, [("0", before), ("0", tail)])
-    result = run_export(monkeypatch, consumer, "--starting-position", "2026-12-13T20:00:00.000500+01:00")
+    result = run_export(monkeypatch, consumer, "--starting-position", "2025-01-15T10:00:00.000500+01:00")
     assert result.exit_code == 0, result.output
-    assert consumer.options["starting_position"].isoformat() == "2026-12-13T18:59:59.999500+00:00"
+    assert consumer.options["starting_position"].isoformat() == "2025-01-15T08:59:59.999500+00:00"
     assert json.loads(result.output)["sequence_number"] == 11
 
 
