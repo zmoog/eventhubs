@@ -29,11 +29,17 @@ The `send-event` command is now simply `send`.
 
 ### `--connection-string` is no longer required
 
-The `--connection-string` flag (and `EVENTHUB_CONNECTION_STRING` env var) is still supported, but it is no longer mandatory. v0.5 introduces token-based authentication as an alternative. If you rely on connection strings, your existing setup continues to work—you just no longer get an error when the flag is omitted (provided a config context supplies the value instead).
+Event commands still need authentication. Supply either a connection string or
+a fully qualified namespace and an Azure Identity credential. You can provide
+these settings through global flags, environment variables, or a named context.
+Existing `--connection-string` flags and `EVENTHUB_CONNECTION_STRING` values
+still work.
 
-### `--name` is no longer positionally required
+### The hub name can come from a context
 
-`--name` is still needed, but it can now come from a config context instead of always being passed on the command line or via `EVENTHUB_NAME`.
+Event commands still need a hub name. Set it with the global `--name` flag,
+`EVENTHUB_NAME`, or the context's `eventhub-name`. Global flags go before
+`events`, for example `eh --name my-hub events receive`.
 
 ## New features
 
@@ -44,6 +50,7 @@ You can now authenticate without a connection string by using `--fully-qualified
 ```bash
 eh --fully-qualified-namespace mynamespace.servicebus.windows.net \
    --credential default \
+   --name my-hub \
    events receive
 ```
 
@@ -58,7 +65,9 @@ Supported credential types:
 
 The corresponding env vars are `EVENTHUB_FULLY_QUALIFIED_NAMESPACE` and `EVENTHUB_CREDENTIAL`.
 
-> **Note:** `--connection-string` and `--fully-qualified-namespace` are mutually exclusive.
+The resolved settings must not contain both a connection string and a fully
+qualified namespace. For example, unset `EVENTHUB_CONNECTION_STRING` before
+using a token-based context.
 
 ### Configuration file and named contexts
 
@@ -70,7 +79,7 @@ v0.5 adds a YAML config file (`~/.config/eventhubs/config.yaml`) with kubectl-st
 eh config set-context prod \
   --connection-string "Endpoint=sb://..." \
   --eventhub-name my-hub \
-  --consumer-group "\$Default"
+  --consumer-group '$Default'
 ```
 
 Or with token-based auth:
@@ -109,18 +118,17 @@ eh --context dev events receive
 
 #### Precedence
 
-Settings are resolved in this order (highest wins):
+For each setting, a CLI flag overrides its environment variable, which
+overrides the value in the selected context. If you pass `--context`, it
+selects that context instead of `current-context`; the two contexts are not
+merged.
 
-1. CLI flags / environment variables
-2. Named context selected with `--context`
-3. `current-context` from the config file
-
-This means you can set defaults in a context and override individual values on the command line:
+For example, with no environment overrides:
 
 ```bash
 eh config use-context prod
-eh events receive                      # uses everything from "prod"
-eh events receive --name other-hub     # overrides just the hub name
+eh events receive                       # uses settings from "prod"
+eh --name other-hub events receive      # overrides just the hub name
 ```
 
 #### Custom config file location

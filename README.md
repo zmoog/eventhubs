@@ -3,15 +3,17 @@
 [![PyPI](https://img.shields.io/pypi/v/eventhubs.svg)](https://pypi.org/project/eventhubs/)
 [![Changelog](https://img.shields.io/github/v/release/zmoog/eventhubs?include_prereleases&label=changelog)](https://github.com/zmoog/eventhubs/releases)
 [![Tests](https://github.com/zmoog/eventhubs/workflows/Test/badge.svg)](https://github.com/zmoog/eventhubs/actions?query=workflow%3ATest)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/zmoog/eventhubs/blob/master/LICENSE)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](https://github.com/zmoog/eventhubs/blob/main/LICENSE)
 
 CLI tool to send and receive event data from Azure Event Hubs
 
 ## Installation
 
-Install this tool using `pip`:
+Install this tool using `pip` with Python 3.10 or later:
 
     pip install eventhubs
+
+Upgrading from v0.4? See the [v0.5 migration guide](https://github.com/zmoog/eventhubs/blob/main/MIGRATION-0.4-to-0.5.md).
 
 ## Usage
 
@@ -21,9 +23,14 @@ stderr. Enabling `--verbose` keeps piped event data intact.
 
 ### Receiving
 
-For receiving data to an event hub, run:
+To receive events from an event hub, run:
 
-    eh eventdata receive
+    eh events receive
+
+This command starts at the earliest retained event by default and keeps
+listening until you stop it. To listen only for new events, run:
+
+    eh events receive --starting-position latest
 
 ### Export an enqueue-time window
 
@@ -61,21 +68,21 @@ with an error and stdout can contain a partial export.
 
 ### Sending
 
-For sending a single event to an event hub, run:
+To send a single event to an event hub, run:
 
-    eh eventdata send-event --text '{"message": "Hello Spank"}'
+    eh events send --text '{"message": "Hello"}'
 
-You can also send multiple events in a batch by using the `send-batch` command with `--text` multiple times:
+To send multiple events in a batch, repeat `--text`:
 
-    eh eventdata send-batch --text '{"message": "Hello Spank"}' --text '{"message": "Hello Spank (yes, again)"}'
+    eh events send-batch --text '{"message": "Hello"}' --text '{"message": "Hello again"}'
 
-For sending the lines in a text files as event, run:
+To send each line of a text file as an event, run:
 
-    eh eventdata send-batch --lines-from-text-file multiline.txt
+    eh events send-batch --lines-from-text-file multiline.txt
 
-For sending the lines from `stdin` as event, run:
+To send one event per line from stdin, run:
 
-    cat multiline.txt | eh eventdata send-batch
+    eh events send-batch < multiline.txt
 
 `--batch-size` sets the maximum number of events per batch. If adding an event
 would exceed the Event Hubs byte limit, `send-batch` sends the current batch and
@@ -85,35 +92,32 @@ earlier batches.
 
 ### Configuration
 
-You can set up the connection string and event hub name using the command line options:
+Put global options such as `--connection-string`, `--name`, and `--context`
+before the command group:
 
-    eh eventdata receive --connection-string "Endpoint=.." --name "application-insights"
+    eh --connection-string "Endpoint=sb://..." --name "example-hub" events receive
 
-or the environment variables (or a mix of both):
+You can also use environment variables and override them with flags:
 
-    export EVENTHUB_CONNECTION_STRING="Endpoint=sb://...="
-    export EVENTHUB_NAME="application-insights"
+    export EVENTHUB_CONNECTION_STRING="Endpoint=sb://..."
+    export EVENTHUB_NAME="example-hub"
 
-    eh eventdata receive
+    eh events receive
+    eh --name "another-hub" events receive
 
-    eh eventdata receive --name "another-name"
+See the [migration guide](https://github.com/zmoog/eventhubs/blob/main/MIGRATION-0.4-to-0.5.md#new-features)
+for Azure Identity authentication and named configuration contexts.
 
-Defaults to printing the message payload only, so it is easier to combine output with other tools, like `jq`:
+`events receive` prints event bodies to stdout. If the bodies contain JSON, you
+can pipe them to `jq` even with verbose logging enabled:
 
-    $ eh eventdata receive | jq '.records[].tenantId' 
-    "1de2b364-21e1-4866-bb46-7804f17c417d"
-    "1de2b364-21e1-4866-bb46-7804f17c417d"
-    "1de2b364-21e1-4866-bb46-7804f17c417d"
+    eh --verbose events receive | jq '.records[].tenantId'
 
-But you can still turn on verbose and get more information about what's going on:
-
-    $ eh --verbose eventdata receive
-    Receiving events from mbranca
-    Received event from partition 0: {"records": [{....
+Verbose messages such as `Received event from partition 0` go to stderr.
 
 For help, run:
 
-    eventhubs --help
+    eh --help
 
 You can also use:
 
