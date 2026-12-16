@@ -33,12 +33,12 @@ setup(
     """,
     install_requires=[
         "click>=8.0",
-        "azure-eventhub==5.14.0",
+        "azure-eventhub==5.15.1",
         "azure-identity",
         "pyyaml",
     ],
     extras_require={
         "test": ["pytest"]
     },
-    python_requires=">=3.8",
+    python_requires=">=3.10",
 )
