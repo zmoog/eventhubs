@@ -1,6 +1,5 @@
 import signal
 import sys
-import threading
 from typing import List, Optional, TextIO, Union
 
 import click
@@ -97,6 +96,12 @@ def _validate_settings(settings: dict) -> None:
         )
 
 
+def _event_settings(ctx: click.Context) -> dict:
+    settings = _resolve_settings(ctx.find_root())
+    _validate_settings(settings)
+    return settings
+
+
 # ---------------------------------------------------------------------------
 # Root CLI group
 # ---------------------------------------------------------------------------
@@ -168,20 +173,6 @@ def cli(
     ctx.ensure_object(dict)
     ctx.obj["verbose"] = verbose
 
-    # Config subcommands and --help don't need connection settings.
-    if ctx.invoked_subcommand == "config" or ctx.resilient_parsing:
-        return
-
-    # Defer resolution when a subcommand will handle --help itself.
-    if any(arg in ("--help", "-h") for arg in sys.argv[1:]):
-        return
-
-    settings = _resolve_settings(ctx)
-    _validate_settings(settings)
-
-    ctx.obj.update(settings)
-
-
 # ---------------------------------------------------------------------------
 # events command group
 # ---------------------------------------------------------------------------
@@ -199,7 +190,8 @@ def events():
 @click.pass_context
 def receive(ctx: click.Context, starting_position: str):
     """Receive event data from Azure Event Hubs."""
-    consumer = make_consumer(ctx.obj)
+    settings = _event_settings(ctx)
+    consumer = make_consumer(settings)
 
     def on_event(partition_context, event: EventData):
         if event is None:
@@ -212,23 +204,26 @@ def receive(ctx: click.Context, starting_position: str):
         partition_context.update_checkpoint(event)
 
     def on_error(partition_context, error: Exception):
-        sys.stderr.write(f"Error on partition {partition_context.partition_id}: {error}\n")
+        where = f" on partition {partition_context.partition_id}" if partition_context is not None else ""
+        sys.stderr.write(f"Receive error{where}: {error}\n")
         sys.stderr.flush()
 
-    with consumer:
-        if ctx.obj["verbose"]:
-            print(f"Receiving events from {ctx.obj['name']}")
-        consumer.receive(
-            on_event=on_event,
-            on_error=on_error,
-            starting_position=starting_position,
-            max_wait_time=5,
-        )
-
-        stop = threading.Event()
-        signal.signal(signal.SIGINT, lambda *_: stop.set())
-        signal.signal(signal.SIGTERM, lambda *_: stop.set())
-        stop.wait()
+    # Receive blocks until interrupted. Give SIGTERM the same cleanup path as Ctrl-C.
+    previous_sigterm = signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        with consumer:
+            if ctx.obj["verbose"]:
+                print(f"Receiving events from {settings['name']}")
+            consumer.receive(
+                on_event=on_event,
+                on_error=on_error,
+                starting_position=starting_position,
+                max_wait_time=5,
+            )
+    except KeyboardInterrupt:
+        return
+    finally:
+        signal.signal(signal.SIGTERM, previous_sigterm)
 
 
 @events.command(name="send")
@@ -237,7 +232,8 @@ def receive(ctx: click.Context, starting_position: str):
 @click.pass_context
 def send(ctx: click.Context, text: Union[str, TextIO], partition_key: Optional[str] = None):
     """Send a single event."""
-    producer = make_producer(ctx.obj)
+    settings = _event_settings(ctx)
+    producer = make_producer(settings)
 
     if text:
         event = text
@@ -249,7 +245,7 @@ def send(ctx: click.Context, text: Union[str, TextIO], partition_key: Optional[s
 
     with producer:
         if ctx.obj["verbose"]:
-            print(f"Sending one event to {ctx.obj['name']}")
+            print(f"Sending one event to {settings['name']}")
 
         producer.send_event(EventData(event), partition_key=partition_key)
 
@@ -269,7 +265,8 @@ def send(ctx: click.Context, text: Union[str, TextIO], partition_key: Optional[s
 @click.pass_context
 def send_batch(ctx: click.Context, text: List[str], lines_from_text_file: Union[str, TextIO], batch_size: int):
     """Send a batch of event data to Azure Event Hubs."""
-    producer = make_producer(ctx.obj)
+    settings = _event_settings(ctx)
+    producer = make_producer(settings)
 
     if text:
         events = text
@@ -287,7 +284,7 @@ def send_batch(ctx: click.Context, text: List[str], lines_from_text_file: Union[
 
     with producer:
         if ctx.obj["verbose"]:
-            print(f"Sending {len(events)} events to {ctx.obj['name']}")
+            print(f"Sending {len(events)} events to {settings['name']}")
 
         for i in range(0, len(events), batch_size):
             batch = producer.create_batch()
@@ -390,7 +387,10 @@ def config_set_context(
         "eventhub-name": eventhub_name,
         "consumer-group": consumer_group,
     }
-    config_module.set_context(cfg, name, values)
+    try:
+        config_module.set_context(cfg, name, values)
+    except ValueError as exc:
+        raise click.ClickException(str(exc)) from exc
     save_config(cfg)
     click.echo(f"Context '{name}' updated.")
 

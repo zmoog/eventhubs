@@ -1,5 +1,4 @@
-import os
-import tempfile
+from unittest.mock import MagicMock
 
 import pytest
 from click.testing import CliRunner
@@ -67,6 +66,35 @@ class TestConfigSetContext:
         ctx = cfg["contexts"]["dev"]
         assert ctx["fully-qualified-namespace"] == "dev.servicebus.windows.net"
         assert ctx["consumer-group"] == "processors"
+
+    def test_conflicting_auth_options_leave_saved_context_intact(self, runner):
+        save_config({"contexts": {"dev": {"connection-string": "original"}}})
+        result = runner.invoke(cli, [
+            "config", "set-context", "dev",
+            "--connection-string", "replacement",
+            "--fully-qualified-namespace", "dev.servicebus.windows.net",
+        ])
+        assert result.exit_code != 0
+        assert "mutually exclusive" in result.output
+        assert load_config()["contexts"]["dev"] == {"connection-string": "original"}
+
+    @pytest.mark.parametrize("old_auth, options, new_auth", [
+        (
+            {"connection-string": "original"},
+            ["--fully-qualified-namespace", "dev.servicebus.windows.net", "--credential", "default"],
+            {"fully-qualified-namespace": "dev.servicebus.windows.net", "credential": "default"},
+        ),
+        (
+            {"fully-qualified-namespace": "dev.servicebus.windows.net", "credential": "default"},
+            ["--connection-string", "replacement"],
+            {"connection-string": "replacement"},
+        ),
+    ])
+    def test_switching_auth_removes_previous_auth_fields(self, runner, old_auth, options, new_auth):
+        save_config({"contexts": {"dev": {"eventhub-name": "hub", **old_auth}}})
+        result = runner.invoke(cli, ["config", "set-context", "dev", *options])
+        assert result.exit_code == 0, result.output
+        assert load_config()["contexts"]["dev"] == {"eventhub-name": "hub", **new_auth}
 
 
 class TestConfigGetContexts:
@@ -159,19 +187,25 @@ class TestConfigCurrentContext:
 
 
 class TestSettingsResolution:
-    def test_connection_string_flag_still_works(self, runner):
+    def test_connection_string_flag_still_works(self, runner, monkeypatch):
         """Backward compat: --connection-string + --name works without config."""
+        factory = MagicMock()
+        monkeypatch.setattr("eventhubs.cli.make_producer", factory)
+        connection_string = "Endpoint=sb://test.servicebus.windows.net/;SharedAccessKeyName=k;SharedAccessKey=v"
         result = runner.invoke(cli, [
-            "--connection-string", "Endpoint=sb://test.servicebus.windows.net/;SharedAccessKeyName=k;SharedAccessKey=v",
+            "--connection-string", connection_string,
             "--name", "hub",
-            "events", "--help",
+            "events", "send", "--text", "payload",
         ])
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
+        settings = factory.call_args.args[0]
+        assert settings["connection_string"] == connection_string
+        assert settings["name"] == "hub"
 
     def test_requires_some_auth(self, runner):
         result = runner.invoke(cli, [
             "--name", "hub",
-            "events", "--help",
+            "events", "receive",
         ])
         assert result.exit_code != 0
         assert "either --connection-string or --fully-qualified-namespace" in result.output
@@ -182,7 +216,7 @@ class TestSettingsResolution:
             "--fully-qualified-namespace", "test.servicebus.windows.net",
             "--credential", "default",
             "--name", "hub",
-            "events", "--help",
+            "events", "receive",
         ])
         assert result.exit_code != 0
         assert "mutually exclusive" in result.output
@@ -191,7 +225,13 @@ class TestSettingsResolution:
         result = runner.invoke(cli, [
             "--fully-qualified-namespace", "test.servicebus.windows.net",
             "--name", "hub",
-            "events", "--help",
+            "events", "receive",
         ])
         assert result.exit_code != 0
         assert "--credential is required" in result.output
+
+    @pytest.mark.parametrize("args", [["events", "--help"], ["events", "receive", "--help"]])
+    def test_help_requires_no_auth(self, runner, args):
+        result = runner.invoke(cli, args)
+        assert result.exit_code == 0, result.output
+        assert "Usage:" in result.output

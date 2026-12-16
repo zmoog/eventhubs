@@ -30,7 +30,7 @@ def save_config(config: Dict[str, Any]) -> None:
     path = get_config_path()
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as f:
-        yaml.dump(config, f, default_flow_style=False, sort_keys=False)
+        yaml.safe_dump(config, f, default_flow_style=False, sort_keys=False)
 
 
 def get_context(config: Dict[str, Any], name: str) -> Optional[Dict[str, Any]]:
@@ -50,10 +50,19 @@ def get_current_context(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def set_context(config: Dict[str, Any], name: str, values: Dict[str, Any]) -> Dict[str, Any]:
     """Create or update a context, merging with existing values."""
+    connection_string = values.get("connection-string")
+    namespace = values.get("fully-qualified-namespace")
+    if connection_string and namespace:
+        raise ValueError("--connection-string and --fully-qualified-namespace are mutually exclusive")
+
     contexts = config.setdefault("contexts", {})
-    existing = contexts.get(name, {})
-    existing.update({k: v for k, v in values.items() if v is not None})
-    contexts[name] = existing
+    updated = {**contexts.get(name, {}), **{k: v for k, v in values.items() if v is not None}}
+    if connection_string:
+        updated.pop("fully-qualified-namespace", None)
+        updated.pop("credential", None)
+    elif namespace:
+        updated.pop("connection-string", None)
+    contexts[name] = updated
     return config
 
 

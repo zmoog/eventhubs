@@ -32,7 +32,7 @@ setup(
         eh=eventhubs.cli:cli
     """,
     install_requires=[
-        "click",
+        "click>=8.0",
         "azure-eventhub==5.14.0",
         "azure-identity",
         "pyyaml",
