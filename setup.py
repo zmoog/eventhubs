@@ -1,7 +1,7 @@
 from setuptools import setup
 import os
 
-VERSION = "0.4"
+VERSION = "0.5"
 
 
 def get_long_description():
@@ -32,8 +32,10 @@ setup(
         eh=eventhubs.cli:cli
     """,
     install_requires=[
-        "click",
+        "click>=8.0",
         "azure-eventhub==5.15.1",
+        "azure-identity",
+        "pyyaml",
     ],
     extras_require={
         "test": ["pytest"]
